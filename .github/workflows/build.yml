@@ -61,9 +61,22 @@ jobs:
       - name: Instalar plataforma, NDK e CMake
         run: |
           yes | sdkmanager --licenses > /dev/null || true
-          sdkmanager "platform-tools" "platforms;android-37" \
-            "ndk;27.3.13750724" "cmake;3.31.6"
+
+          # Cada pacote é instalado separado: um nome inexistente não derruba os outros.
+          sdkmanager "platform-tools" || true
+
+          # Plataforma API 37: o nome do pacote varia conforme a versão do sdkmanager.
+          # Se nenhum funcionar, o Gradle baixa sozinho (as licenças já foram aceitas).
+          sdkmanager "platforms;android-37.0" \
+            || sdkmanager "platforms;android-37" \
+            || echo "::warning::Plataforma 37 não encontrada no sdkmanager; o Gradle vai baixar."
+
+          # NDK e CMake são obrigatórios
+          sdkmanager "ndk;27.3.13750724"
+          sdkmanager "cmake;3.31.6" || sdkmanager "cmake;3.30.5" || true
+
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.3.13750724" >> $GITHUB_ENV
+          sdkmanager --list_installed || true
 
       - name: Cache do ccache
         uses: actions/cache@v4

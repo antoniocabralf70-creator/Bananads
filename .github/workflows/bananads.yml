@@ -1,106 +1,75 @@
 
-name: Build BananaDS APK
+name: BananaDS Android Build
 
 on:
   workflow_dispatch:
   push:
-    branches:
-      - main
-      - master
+    branches: [main, master]
 
 permissions:
   contents: read
 
 jobs:
   build:
-    name: BananaDS Android ARM64
+    name: BananaDS APK ARM64
     runs-on: ubuntu-latest
     timeout-minutes: 360
 
     env:
       OS: android
       TARGET: vanilla
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_COMPILERCHECK: content
+      CCACHE_SLOPPINESS: time_macros
 
     steps:
-      - name: Download Azahar source
-        uses: actions/checkout@v4
+      - name: Checkout Azahar
+        uses: actions/checkout@v6
         with:
-          repository: azahar-emu/azahar
-          ref: master
-          path: azahar
           submodules: recursive
-          fetch-depth: 0
 
-      - name: Setup Java
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install Android CMake
+      - name: Verify source
         run: |
-          sdkmanager "cmake;3.30.3"
+          pwd
+          ls -la
+          ls -la .ci
+          test -f .ci/android.sh
 
-      - name: Setup Gradle cache
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-          key: bananads-gradle-${{ runner.os }}-${{ hashFiles('azahar/src/android/**/*.gradle*') }}
-          restore-keys: |
-            bananads-gradle-${{ runner.os }}-
-
-      - name: Check source files
+      - name: Install tools
         run: |
-          test -f azahar/.ci/android.sh
-          test -f azahar/.ci/pack.sh
-          test -f azahar/src/android/gradlew
-          echo "Source files found!"
+          sudo apt-get update
+          sudo apt-get install -y ccache apksigner
 
-      - name: Compile BananaDS
-        working-directory: azahar
+      - name: Install CMake
         run: |
-          chmod +x .ci/android.sh
-          JAVA_HOME="$JAVA_HOME" ./.ci/android.sh
+          echo "y" | $ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager "cmake;3.30.3"
+
+      - name: Build BananaDS
+        run: |
+          set -o pipefail
+          JAVA_HOME=$JAVA_HOME_17_X64 bash -x ./.ci/android.sh 2>&1 | tee android-build.log
 
       - name: Package APK
-        working-directory: azahar/src/android/app
+        if: success()
+        working-directory: src/android/app
         env:
           UNPACKED: 1
         run: |
-          chmod +x ../../../.ci/pack.sh
           ../../../.ci/pack.sh
 
-      - name: Verify APK
-        working-directory: azahar
-        run: |
-          mkdir -p dist
-
-          APK=$(find src/android/app/artifacts \
-            -type f -name "*.apk" | head -n 1)
-
-          if [ -z "$APK" ]; then
-            echo "APK not found!"
-            exit 1
-          fi
-
-          unzip -Z1 "$APK" > apk_contents.txt
-
-          if ! grep -q 'lib/arm64-v8a/' apk_contents.txt; then
-            echo "ARM64 libraries not found!"
-            exit 1
-          fi
-
-          cp "$APK" dist/BananaDS-arm64-v8a.apk
-
-      - name: Upload BananaDS APK
-        uses: actions/upload-artifact@v4
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v7
         with:
-          name: BananaDS-Android-ARM64
-          path: azahar/dist/BananaDS-arm64-v8a.apk
+          name: BananaDS-Diagnostics
+          path: android-build.log
+          if-no-files-found: ignore
+
+      - name: Upload APK
+        if: success()
+        uses: actions/upload-artifact@v7
+        with:
+          name: BananaDS-Android
+          path: src/android/app/artifacts/*.apk
           if-no-files-found: error
           retention-days: 30

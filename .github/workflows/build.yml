@@ -18,8 +18,6 @@ on:
 env:
   APP_NAME: Bananads
   APP_ID: dev.bananads.app
-  ANDROID_DIR: src/android
-  RES: src/android/app/src/main/res
 
 concurrency:
   group: bananads-${{ github.ref }}
@@ -32,11 +30,24 @@ jobs:
     timeout-minutes: 120
 
     steps:
-      - name: Checkout (com submódulos)
+      - name: Checkout
         uses: actions/checkout@v4
-        with:
-          submodules: recursive
-          fetch-depth: 0
+
+      # Se o repositório NÃO tem o código do Azahar (só o workflow), baixa direto do Azahar.
+      # Se você usar um fork do Azahar, ele usa o próprio código do repositório.
+      - name: Obter código do Azahar
+        run: |
+          if [ -f src/android/app/build.gradle.kts ]; then
+            ROOT="$GITHUB_WORKSPACE"
+            git submodule update --init --recursive
+          else
+            git clone --depth 1 --recurse-submodules --shallow-submodules \
+              https://github.com/azahar-emu/azahar.git "$RUNNER_TEMP/azahar"
+            ROOT="$RUNNER_TEMP/azahar"
+          fi
+          echo "ANDROID_DIR=$ROOT/src/android" >> $GITHUB_ENV
+          echo "RES=$ROOT/src/android/app/src/main/res" >> $GITHUB_ENV
+          ls "$ROOT/src/android/app"
 
       - name: Instalar dependências
         run: |
@@ -91,7 +102,7 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: gradle-bananads-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
+          key: gradle-bananads-${{ hashFiles('.github/workflows/build.yml') }}
           restore-keys: gradle-bananads-
 
       # ---------------- Identidade Bananads ----------------
@@ -247,10 +258,10 @@ jobs:
           fi
 
       - name: Compilar APK (vanilla release)
-        working-directory: ${{ env.ANDROID_DIR }}
         env:
           CCACHE_DIR: ~/.cache/ccache
         run: |
+          cd "$ANDROID_DIR"
           chmod +x ./gradlew
           ./gradlew assembleVanillaRelease --no-daemon --stacktrace
 

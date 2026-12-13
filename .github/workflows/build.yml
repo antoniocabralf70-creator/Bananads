@@ -1,8 +1,8 @@
 name: Build Bananads (3DS - núcleo Azahar)
 
-# Coloque este arquivo em .github/workflows/build.yml
-# O repositório deve ser um fork do Azahar (azahar-emu/azahar) com submódulos.
-# Personalizações do Bananads ficam na pasta /bananads (overlay) — veja o passo "Aplicar overlay".
+# Coloque em .github/workflows/build.yml num fork do Azahar (azahar-emu/azahar).
+# Tudo do Bananads (nome, ícone de banana, tema amarelo) é aplicado por este workflow,
+# então não precisa mexer em mais nenhum arquivo.
 
 on:
   push:
@@ -19,6 +19,7 @@ env:
   APP_NAME: Bananads
   APP_ID: dev.bananads.app
   ANDROID_DIR: src/android
+  RES: src/android/app/src/main/res
 
 concurrency:
   group: bananads-${{ github.ref }}
@@ -41,7 +42,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y ninja-build cmake ccache glslang-tools \
-            libssl-dev pkg-config
+            libssl-dev pkg-config python3
 
       - name: JDK 17
         uses: actions/setup-java@v4
@@ -49,15 +50,20 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      - name: Android SDK / NDK
+      # CORREÇÃO DO ERRO "Failed to find package 'tools'":
+      # o setup-android tentava instalar o pacote antigo "tools", que não existe mais.
+      # Com packages vazio ele só configura o SDK e a gente instala o que precisa abaixo.
+      - name: Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          packages: ''
 
-      - name: Instalar NDK e CMake
+      - name: Instalar plataforma, NDK e CMake
         run: |
           yes | sdkmanager --licenses > /dev/null || true
-          sdkmanager "platform-tools" "platforms;android-35" \
-            "build-tools;35.0.0" "cmake;3.31.6" "ndk;28.0.13004108"
-          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.0.13004108" >> $GITHUB_ENV
+          sdkmanager "platform-tools" "platforms;android-37" \
+            "ndk;27.3.13750724" "cmake;3.31.6"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.3.13750724" >> $GITHUB_ENV
 
       - name: Cache do ccache
         uses: actions/cache@v4
@@ -75,89 +81,183 @@ jobs:
           key: gradle-bananads-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
           restore-keys: gradle-bananads-
 
-      # ---------- Identidade do Bananads ----------
-      - name: Renomear app (nome e ID do pacote)
+      # ---------------- Identidade Bananads ----------------
+      - name: Nome e ID do app
         run: |
-          cd "$ANDROID_DIR/app"
-          sed -i -E "s/applicationId = \".*\"/applicationId = \"${APP_ID}\"/" build.gradle.kts
+          sed -i -E "s/applicationId = \".*\"/applicationId = \"${APP_ID}\"/" \
+            "$ANDROID_DIR/app/build.gradle.kts"
           sed -i -E "s|(<string name=\"app_name\"[^>]*>)[^<]*(</string>)|\1${APP_NAME}\2|" \
-            src/main/res/values/strings.xml
-          grep -n "applicationId" build.gradle.kts
-          grep -n "app_name" src/main/res/values/strings.xml
+            "$RES/values/strings.xml"
+          sed -i "s|Blue (Default)|Banana (Default)|" "$RES/values/arrays.xml"
+          grep -n "applicationId" "$ANDROID_DIR/app/build.gradle.kts"
+          grep -n "app_name" "$RES/values/strings.xml"
 
-      - name: Aplicar overlay (tema amarelo, ícone, strings)
+      - name: Ícone de banana
         run: |
-          # Estrutura esperada no seu repo:
-          #   bananads/res/values/colors.xml        -> paleta amarela (#FFD60A etc.)
-          #   bananads/res/values/themes.xml        -> tema Material3 amarelo
-          #   bananads/res/mipmap-*/ic_launcher*.png -> ícone do Bananads
-          #   bananads/res/drawable/*               -> logo/banner
-          if [ -d bananads/res ]; then
-            cp -rv bananads/res/. "$ANDROID_DIR/app/src/main/res/"
-          else
-            echo "::warning::Pasta bananads/res não encontrada — usando tema padrão do Azahar."
-          fi
+          D="$RES/drawable"
 
-      - name: Conferir recursos do Bananads (pastas de jogos + ícones)
+          # Ícone principal (usado no launcher adaptativo e na tela de abertura)
+          cat > "$D/ic_citra.xml" <<'EOF'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="108dp"
+              android:height="108dp"
+              android:viewportWidth="108"
+              android:viewportHeight="108">
+            <path
+                android:pathData="M38,27 C22,48 29,78 64,87 L84,82 C59,73 46,57 48,29 Z"
+                android:fillColor="#FFD60A"
+                android:strokeColor="#6B4A00"
+                android:strokeWidth="3.5"
+                android:strokeLineJoin="round" />
+            <path
+                android:pathData="M33,45 C32,60 40,72 54,79"
+                android:strokeColor="#FFF08A"
+                android:strokeWidth="3.5"
+                android:strokeLineCap="round" />
+            <path
+                android:pathData="M37,28 L40,19 L47,21 L48,29 Z"
+                android:fillColor="#8A5A00"
+                android:strokeColor="#6B4A00"
+                android:strokeWidth="3"
+                android:strokeLineJoin="round" />
+          </vector>
+          EOF
+
+          # Versão monocromática (ícone temático do Android 13+)
+          cat > "$D/ic_citra_monochrome.xml" <<'EOF'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="108dp"
+              android:height="108dp"
+              android:viewportWidth="108"
+              android:viewportHeight="108">
+            <path
+                android:pathData="M38,27 C22,48 29,78 64,87 L84,82 C59,73 46,57 48,29 Z M37,28 L40,19 L47,21 L48,29 Z"
+                android:fillColor="#000000" />
+          </vector>
+          EOF
+
+          # Logo grande (telas "Sobre" e "Configurações")
+          sed -e 's/android:width="108dp"/android:width="512dp"/' \
+              -e 's/android:height="108dp"/android:height="512dp"/' \
+              "$D/ic_citra.xml" > "$D/ic_citra_full.xml"
+
+          # Fundo amarelo-claro do ícone
+          cat > "$RES/values/ic_launcher_background.xml" <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <color name="ic_launcher_background">#FFF1A6</color>
+          </resources>
+          EOF
+          head -5 "$D/ic_citra.xml"
+
+      - name: Interface amarela (tema padrão)
         run: |
-          # Azahar já traz: seletor de pasta de jogos (SAF) e leitura do ícone SMDH.
-          # Aqui só avisamos se alguém removeu isso do código.
-          grep -rIl "ACTION_OPEN_DOCUMENT_TREE\|OpenDocumentTree" "$ANDROID_DIR/app/src/main" \
-            || echo "::warning::Seletor de pastas de jogos não encontrado no código."
-          grep -rIl "getGameIcon\|GameIcon\|smdh" -i "$ANDROID_DIR/app/src/main" \
-            || echo "::warning::Leitura de ícones dos jogos não encontrada no código."
+          cat > /tmp/yellow.py <<'EOF'
+          import re, sys, pathlib
 
-      # ---------- Build ----------
+          res = pathlib.Path(sys.argv[1])
+
+          # Paleta banana sobrescrevendo o tema "blue" (que é o padrão do app)
+          LIGHT = {
+              "primary": "#F2B705", "onPrimary": "#3B2E00",
+              "primaryContainer": "#FFF0A0", "onPrimaryContainer": "#3B2E00",
+              "secondary": "#6F6032", "onSecondary": "#FFFFFF",
+              "secondaryContainer": "#FBEFC0", "onSecondaryContainer": "#241B00",
+              "tertiary": "#7A5A00", "onTertiary": "#FFFFFF",
+              "tertiaryContainer": "#FFE08A", "onTertiaryContainer": "#271900",
+              "background": "#FFFBEB", "onBackground": "#1F1B10",
+              "surface": "#FFFBEB", "onSurface": "#1F1B10",
+              "surfaceVariant": "#F0E6C6", "onSurfaceVariant": "#4D4630",
+              "outline": "#7F7758",
+              "inverseOnSurface": "#F8F0DC", "inverseSurface": "#343024",
+              "inversePrimary": "#FFD60A", "surfaceTint": "#F2B705",
+          }
+          DARK = {
+              "primary": "#FFD60A", "onPrimary": "#3B2E00",
+              "primaryContainer": "#5C4A00", "onPrimaryContainer": "#FFE97A",
+              "secondary": "#DBC88D", "onSecondary": "#3B2F05",
+              "secondaryContainer": "#54461A", "onSecondaryContainer": "#F8E4A7",
+              "tertiary": "#EBC15F", "onTertiary": "#3F2E00",
+              "tertiaryContainer": "#5C4300", "onTertiaryContainer": "#FFDEA0",
+              "background": "#1C1A12", "onBackground": "#E8E2D2",
+              "surface": "#1C1A12", "onSurface": "#E8E2D2",
+              "surfaceVariant": "#4D4630", "onSurfaceVariant": "#D0C6A8",
+              "outline": "#998F74",
+              "inverseOnSurface": "#1C1A12", "inverseSurface": "#E8E2D2",
+              "inversePrimary": "#7A6200", "surfaceTint": "#FFD60A",
+          }
+
+          for path, pal in ((res / "values/citra_colors.xml", LIGHT),
+                            (res / "values-night/citra_colors.xml", DARK)):
+              text = path.read_text(encoding="utf-8")
+              for key, val in pal.items():
+                  text, n = re.subn(
+                      rf'(<color name="citra_{key}_blue">)[^<]*(</color>)',
+                      rf'\g<1>{val}\g<2>', text)
+                  if n == 0:
+                      print(f"aviso: citra_{key}_blue não encontrado em {path.name}")
+              path.write_text(text, encoding="utf-8")
+              print("tema amarelo aplicado em", path)
+          EOF
+          python3 /tmp/yellow.py "$RES"
+          # Conferência
+          grep -n "citra_primary_blue\|citra_surface_blue" "$RES/values/citra_colors.xml" \
+            "$RES/values-night/citra_colors.xml"
+
+      - name: Conferir pastas de jogos e ícones dos jogos
+        run: |
+          # O Azahar já traz o seletor de pastas (SAF) e leitura do ícone do jogo.
+          grep -rIl "OpenDocumentTree\|ACTION_OPEN_DOCUMENT_TREE" "$ANDROID_DIR/app/src/main" \
+            || echo "::warning::Seletor de pastas de jogos não encontrado."
+          grep -rIil "smdh\|gameicon\|getIcon" "$ANDROID_DIR/app/src/main" \
+            || echo "::warning::Leitura de ícones dos jogos não encontrada."
+
+      # ---------------- Build ----------------
       - name: Configurar ccache
         run: |
           ccache --set-config=max_size=2G
           ccache -z
 
-      - name: Compilar APK release
+      # Assinatura opcional (secrets: KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS).
+      # Sem keystore o APK sai assinado com a chave de debug e instala normalmente.
+      - name: Preparar keystore (opcional)
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/bananads.jks"
+            echo "ANDROID_KEYSTORE_FILE=$RUNNER_TEMP/bananads.jks" >> $GITHUB_ENV
+            echo "ANDROID_KEYSTORE_PASS=${{ secrets.KEYSTORE_PASSWORD }}" >> $GITHUB_ENV
+            echo "ANDROID_KEY_ALIAS=${{ secrets.KEY_ALIAS }}" >> $GITHUB_ENV
+          else
+            echo "Sem keystore: usando chave de debug."
+          fi
+
+      - name: Compilar APK (vanilla release)
         working-directory: ${{ env.ANDROID_DIR }}
         env:
           CCACHE_DIR: ~/.cache/ccache
         run: |
           chmod +x ./gradlew
-          ./gradlew assembleRelease --no-daemon --stacktrace \
-            -Pandroid.injected.build.abi=arm64-v8a
+          ./gradlew assembleVanillaRelease --no-daemon --stacktrace
 
       - name: Estatísticas do ccache
         if: always()
         run: ccache -s || true
 
-      # ---------- Assinatura (opcional) ----------
-      # Crie os secrets: KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD
-      - name: Assinar APK
-        id: sign
-        env:
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+      - name: Juntar APK
         run: |
-          APK_DIR="$ANDROID_DIR/app/build/outputs/apk/release"
-          UNSIGNED=$(ls $APK_DIR/*.apk | head -n1)
           mkdir -p out
-          if [ -n "$KEYSTORE_BASE64" ]; then
-            echo "$KEYSTORE_BASE64" | base64 -d > bananads.jks
-            "$ANDROID_HOME/build-tools/35.0.0/zipalign" -f -p 4 "$UNSIGNED" aligned.apk
-            "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign \
-              --ks bananads.jks \
-              --ks-pass "pass:${{ secrets.KEYSTORE_PASSWORD }}" \
-              --ks-key-alias "${{ secrets.KEY_ALIAS }}" \
-              --key-pass "pass:${{ secrets.KEY_PASSWORD }}" \
-              --out out/Bananads.apk aligned.apk
-            rm -f bananads.jks
-            echo "signed=true" >> $GITHUB_OUTPUT
-          else
-            cp "$UNSIGNED" out/Bananads-unsigned.apk
-            echo "::warning::Sem keystore — APK não assinado (não instala em alguns aparelhos)."
-            echo "signed=false" >> $GITHUB_OUTPUT
-          fi
+          APK=$(find "$ANDROID_DIR/app/build/outputs/apk" -name "*.apk" | head -n1)
+          echo "APK encontrado: $APK"
+          cp "$APK" out/Bananads.apk
+          ls -lh out
 
       - name: Enviar APK (artifact)
         uses: actions/upload-artifact@v4
         with:
           name: Bananads-${{ github.run_number }}
-          path: out/*.apk
+          path: out/Bananads.apk
           if-no-files-found: error
 
       - name: Publicar Release
@@ -169,4 +269,4 @@ jobs:
           body: |
             Bananads — emulador de 3DS baseado no núcleo Azahar (GPL-2.0).
             Código-fonte: ${{ github.server_url }}/${{ github.repository }}
-          files: out/*.apk
+          files: out/Bananads.apk
